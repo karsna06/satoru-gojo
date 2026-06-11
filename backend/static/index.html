@@ -1,0 +1,943 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Aegis - AI Face Recognition Dashboard</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Outfit', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#f5f7ff',
+              100: '#ebf0ff',
+              500: '#3b82f6',
+              600: '#2563eb',
+              700: '#1d4ed8',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <!-- React and Babel CDN -->
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    /* Premium Backdrop blur and transitions */
+    .glass-card {
+      background: rgba(255, 255, 255, 0.45);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+    }
+    .dark .glass-card {
+      background: rgba(15, 23, 42, 0.45);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+    }
+    body {
+      background-attachment: fixed;
+    }
+  </style>
+</head>
+<body class="h-full bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 transition-colors duration-300 font-sans">
+  <div id="root" class="h-full"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef } = React;
+
+    // Component: Icon Helper to dynamically render Lucide icons
+    const Icon = ({ name, className = "w-5 h-5", ...props }) => {
+      useEffect(() => {
+        if (window.lucide) {
+          window.lucide.createIcons();
+        }
+      });
+      return <i data-lucide={name} className={className} {...props}></i>;
+    };
+
+    function App() {
+      const [activeTab, setActiveTab] = useState('monitoring');
+      const [darkMode, setDarkMode] = useState(true);
+      const [persons, setPersons] = useState([]);
+      const [logs, setLogs] = useState([]);
+      const [threshold, setThreshold] = useState(0.363);
+      const [alertSound, setAlertSound] = useState(true);
+      const [loading, setLoading] = useState(true);
+      const [statusMsg, setStatusMsg] = useState(null);
+
+      // Fetch init data
+      const refreshData = async () => {
+        try {
+          const personsRes = await fetch('/api/persons');
+          const personsData = await personsRes.json();
+          setPersons(personsData);
+
+          const settingsRes = await fetch('/api/settings');
+          const settingsData = await settingsRes.json();
+          setThreshold(settingsData.threshold);
+
+          const logsRes = await fetch('/api/history');
+          const logsData = await logsRes.json();
+          setLogs(logsData);
+        } catch (err) {
+          console.error("Error loading initial data:", err);
+          showToast("error", "Failed to connect to backend server");
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      useEffect(() => {
+        refreshData();
+        // Set dark mode default
+        document.documentElement.classList.add('dark');
+      }, []);
+
+      const toggleDarkMode = () => {
+        setDarkMode(!darkMode);
+        if (darkMode) {
+          document.documentElement.classList.remove('dark');
+        } else {
+          document.documentElement.classList.add('dark');
+        }
+      };
+
+      const showToast = (type, text) => {
+        setStatusMsg({ type, text });
+        setTimeout(() => setStatusMsg(null), 5000);
+      };
+
+      if (loading) {
+        return (
+          <div className="flex h-full items-center justify-center bg-slate-950">
+            <div className="text-center">
+              <div className="w-16 h-16 border-4 border-brand-500 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+              <p className="text-slate-400 font-medium">Loading AI Models & Database...</p>
+            </div>
+          </div>
+        );
+      }
+
+      return (
+        <div className="flex h-full overflow-hidden">
+          {/* Toast Notification */}
+          {statusMsg && (
+            <div className={`fixed top-4 right-4 z-50 flex items-center gap-3 px-4 py-3 rounded-xl shadow-2xl transition-all duration-300 transform translate-y-0 ${
+              statusMsg.type === 'error' ? 'bg-red-500 text-white' : 'bg-green-500 text-white'
+            }`}>
+              <Icon name={statusMsg.type === 'error' ? 'alert-triangle' : 'check-circle'} className="w-5 h-5" />
+              <span className="font-medium">{statusMsg.text}</span>
+            </div>
+          )}
+
+          {/* Sidebar */}
+          <aside className="w-64 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col justify-between p-4 shrink-0">
+            <div>
+              <div className="flex items-center gap-3 mb-8 px-2">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-brand-600 to-indigo-500 flex items-center justify-center shadow-lg shadow-brand-500/20">
+                  <Icon name="shield" className="w-6 h-6 text-white" />
+                </div>
+                <div>
+                  <h1 className="font-bold text-lg leading-tight tracking-wide text-slate-900 dark:text-white">AEGIS</h1>
+                  <p className="text-xs text-slate-400 font-medium">Face Recognition</p>
+                </div>
+              </div>
+
+              <nav className="space-y-1">
+                <button
+                  onClick={() => setActiveTab('monitoring')}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-all ${
+                    activeTab === 'monitoring'
+                      ? 'bg-brand-500 text-white shadow-lg shadow-brand-500/20'
+                      : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Icon name="activity" />
+                  Live Monitoring
+                </button>
+
+                <button
+                  onClick={() => setActiveTab('gallery')}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-all ${
+                    activeTab === 'gallery'
+                      ? 'bg-brand-500 text-white shadow-lg shadow-brand-500/20'
+                      : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Icon name="users" />
+                  Enrollment Gallery
+                </button>
+
+                <button
+                  onClick={() => setActiveTab('logs')}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-all ${
+                    activeTab === 'logs'
+                      ? 'bg-brand-500 text-white shadow-lg shadow-brand-500/20'
+                      : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Icon name="file-text" />
+                  Recognition Logs
+                </button>
+
+                <button
+                  onClick={() => setActiveTab('settings')}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-all ${
+                    activeTab === 'settings'
+                      ? 'bg-brand-500 text-white shadow-lg shadow-brand-500/20'
+                      : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Icon name="sliders" />
+                  Settings
+                </button>
+              </nav>
+            </div>
+
+            <div className="space-y-4 pt-4 border-t border-slate-200 dark:border-slate-800">
+              <button
+                onClick={toggleDarkMode}
+                className="w-full flex items-center justify-between px-4 py-2.5 rounded-xl text-sm font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all"
+              >
+                <span className="flex items-center gap-3">
+                  <Icon name={darkMode ? "sun" : "moon"} />
+                  {darkMode ? "Light Mode" : "Dark Mode"}
+                </span>
+                <span className={`w-8 h-4 rounded-full transition-all relative ${darkMode ? 'bg-brand-500' : 'bg-slate-300 dark:bg-slate-700'}`}>
+                  <span className={`w-3.5 h-3.5 rounded-full bg-white absolute top-0.25 transition-all ${darkMode ? 'right-0.5' : 'left-0.5'}`}></span>
+                </span>
+              </button>
+              <div className="flex items-center gap-2 px-2 text-xs text-slate-400">
+                <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></div>
+                System Active
+              </div>
+            </div>
+          </aside>
+
+          {/* Main Area */}
+          <main className="flex-1 flex flex-col min-w-0 bg-slate-50 dark:bg-slate-950 overflow-y-auto">
+            {/* Header */}
+            <header className="h-16 px-8 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0 bg-white/50 dark:bg-slate-900/50 backdrop-blur-md">
+              <h2 className="text-xl font-bold text-slate-900 dark:text-white capitalize">
+                {activeTab.replace('-', ' ')}
+              </h2>
+              <div className="flex items-center gap-4">
+                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-500 flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                  FastAPI Server Connected
+                </span>
+              </div>
+            </header>
+
+            {/* Content Switcher */}
+            <div className="flex-1 p-8">
+              {activeTab === 'monitoring' && (
+                <MonitoringTab 
+                  persons={persons} 
+                  threshold={threshold} 
+                  alertSound={alertSound}
+                  showToast={showToast}
+                  refreshLogs={() => fetch('/api/history').then(res => res.json()).then(setLogs)}
+                />
+              )}
+              {activeTab === 'gallery' && (
+                <GalleryTab 
+                  persons={persons} 
+                  refreshPersons={() => fetch('/api/persons').then(res => res.json()).then(setPersons)}
+                  showToast={showToast}
+                />
+              )}
+              {activeTab === 'logs' && (
+                <LogsTab 
+                  logs={logs} 
+                  refreshLogs={() => fetch('/api/history').then(res => res.json()).then(setLogs)} 
+                  showToast={showToast}
+                />
+              )}
+              {activeTab === 'settings' && (
+                <SettingsTab 
+                  threshold={threshold} 
+                  setThreshold={setThreshold}
+                  alertSound={alertSound}
+                  setAlertSound={setAlertSound}
+                  showToast={showToast}
+                />
+              )}
+            </div>
+          </main>
+        </div>
+      );
+    }
+
+    // Tab 1: Live Monitoring
+    function MonitoringTab({ persons, threshold, alertSound, showToast, refreshLogs }) {
+      const videoRef = useRef(null);
+      const canvasRef = useRef(null);
+      const wsRef = useRef(null);
+      const [streaming, setStreaming] = useState(false);
+      const [recognizedList, setRecognizedList] = useState([]);
+      const [cameras, setCameras] = useState([]);
+      const [selectedCamera, setSelectedCamera] = useState('');
+      const audioRef = useRef(new Audio('https://assets.mixkit.co/active_storage/sfx/2869/2869-84.wav'));
+
+      useEffect(() => {
+        // Enumerate video input devices
+        navigator.mediaDevices.enumerateDevices().then(devices => {
+          const videoDevices = devices.filter(d => d.kind === 'videoinput');
+          setCameras(videoDevices);
+          if (videoDevices.length > 0) {
+            setSelectedCamera(videoDevices[0].deviceId);
+          }
+        });
+
+        return () => stopWebcam();
+      }, []);
+
+      const startWebcam = async () => {
+        try {
+          const constraints = {
+            video: selectedCamera ? { deviceId: { exact: selectedCamera } } : true
+          };
+          const stream = await navigator.mediaDevices.getUserMedia(constraints);
+          if (videoRef.current) {
+            videoRef.current.srcObject = stream;
+            setStreaming(true);
+            initWebSocket();
+          }
+        } catch (err) {
+          console.error("Error starting camera:", err);
+          showToast("error", "Webcam access denied. Please allow permissions.");
+        }
+      };
+
+      const stopWebcam = () => {
+        if (videoRef.current && videoRef.current.srcObject) {
+          videoRef.current.srcObject.getTracks().forEach(track => track.stop());
+          videoRef.current.srcObject = null;
+        }
+        if (wsRef.current) {
+          wsRef.current.close();
+        }
+        setStreaming(false);
+        // Clear canvas
+        if (canvasRef.current) {
+          const ctx = canvasRef.current.getContext('2d');
+          ctx.clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
+        }
+      };
+
+      const initWebSocket = () => {
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wsUrl = `${protocol}//${window.location.host}/api/ws/webcam`;
+        
+        wsRef.current = new WebSocket(wsUrl);
+
+        wsRef.current.onopen = () => {
+          console.log("WebSocket connected.");
+          // Send initial config or cache refresh
+          wsRef.current.send(JSON.stringify({ refresh_cache: true }));
+          captureAndSendLoop();
+        };
+
+        wsRef.current.onmessage = (event) => {
+          const data = JSON.parse(event.data);
+          if (data.detections) {
+            drawDetections(data.detections);
+            processDetections(data.detections);
+          }
+        };
+
+        wsRef.current.onerror = (err) => {
+          console.error("WebSocket Error:", err);
+        };
+
+        wsRef.current.onclose = () => {
+          console.log("WebSocket connection closed.");
+        };
+      };
+
+      const captureAndSendLoop = () => {
+        if (!videoRef.current || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+        
+        const video = videoRef.current;
+        if (video.videoWidth > 0 && video.videoHeight > 0) {
+          const captureCanvas = document.createElement('canvas');
+          captureCanvas.width = 480;  // Scale down for low latency frame compression
+          captureCanvas.height = 360;
+          
+          const ctx = captureCanvas.getContext('2d');
+          ctx.drawImage(video, 0, 0, captureCanvas.width, captureCanvas.height);
+          
+          const dataUrl = captureCanvas.toDataURL('image/jpeg', 0.6); // Compress to 60% quality
+          
+          wsRef.current.send(JSON.stringify({ image: dataUrl }));
+        }
+
+        // Send next frame in 100ms (~10 FPS recognition, while local video renders at 30 FPS smoothly)
+        setTimeout(() => {
+          if (streaming) requestAnimationFrame(captureAndSendLoop);
+        }, 100);
+      };
+
+      const drawDetections = (detections) => {
+        const video = videoRef.current;
+        const canvas = canvasRef.current;
+        if (!video || !canvas || video.videoWidth === 0) return;
+
+        // Match canvas dimensions to actual video element size
+        const displayWidth = video.clientWidth;
+        const displayHeight = video.clientHeight;
+        canvas.width = displayWidth;
+        canvas.height = displayHeight;
+
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, displayWidth, displayHeight);
+
+        // Scale factors
+        const scaleX = displayWidth / video.videoWidth;
+        const scaleY = displayHeight / video.videoHeight;
+
+        detections.forEach(det => {
+          const { x, y, w, h } = det.box;
+          const scaledX = x * scaleX;
+          const scaledY = y * scaleY;
+          const scaledW = w * scaleX;
+          const scaledH = h * scaleY;
+
+          const isUnknown = det.name === 'Unknown Person';
+          const color = isUnknown ? '#ef4444' : '#10b981'; // Red or Emerald
+
+          // Draw Bounding Box with rounded corners
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 3;
+          ctx.lineJoin = 'round';
+          ctx.strokeRect(scaledX, scaledY, scaledW, scaledH);
+
+          // Draw label background
+          ctx.fillStyle = color;
+          const text = `${det.name} (${det.confidence}%)`;
+          ctx.font = '600 13px Outfit, sans-serif';
+          const textWidth = ctx.measureText(text).width;
+          
+          ctx.fillRect(scaledX - 1.5, scaledY - 25, textWidth + 12, 25);
+
+          // Draw label text
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(text, scaledX + 6, scaledY - 8);
+        });
+      };
+
+      const processDetections = (detections) => {
+        detections.forEach(det => {
+          if (det.name !== "Unknown Person") {
+            // Check if person exists in the list within last 5 seconds to avoid duplication
+            setRecognizedList(prev => {
+              const match = persons.find(p => p.name === det.name);
+              const existsIdx = prev.findIndex(item => item.name === det.name);
+              
+              const newRecord = {
+                name: det.name,
+                confidence: det.confidence,
+                timestamp: new Date().toLocaleTimeString(),
+                image_url: match ? match.image_url : null
+              };
+
+              if (existsIdx !== -1) {
+                const updated = [...prev];
+                updated[existsIdx] = newRecord; // Update confidence
+                return updated;
+              } else {
+                if (alertSound) {
+                  audioRef.current.play().catch(e => {});
+                }
+                refreshLogs();
+                return [newRecord, ...prev].slice(0, 10);
+              }
+            });
+          } else {
+            // Put Unknown into list if not already present
+            setRecognizedList(prev => {
+              const hasRecentUnknown = prev.length > 0 && prev[0].name === "Unknown Person";
+              if (!hasRecentUnknown) {
+                return [{
+                  name: "Unknown Person",
+                  confidence: det.confidence,
+                  timestamp: new Date().toLocaleTimeString(),
+                  image_url: null
+                }, ...prev].slice(0, 10);
+              }
+              return prev;
+            });
+          }
+        });
+      };
+
+      return (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 h-full">
+          {/* Webcam Section */}
+          <div className="lg:col-span-2 flex flex-col gap-4">
+            <div className="glass-card rounded-3xl p-6 shadow-xl flex-1 flex flex-col relative overflow-hidden bg-white dark:bg-slate-900/60">
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-2">
+                  <Icon name="camera" className="w-5 h-5 text-brand-500" />
+                  <h3 className="font-bold text-slate-900 dark:text-white">Live Monitoring Stream</h3>
+                </div>
+                <div className="flex items-center gap-3">
+                  <select
+                    disabled={streaming}
+                    value={selectedCamera}
+                    onChange={(e) => setSelectedCamera(e.target.value)}
+                    className="bg-slate-100 dark:bg-slate-800 text-xs px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 focus:outline-none"
+                  >
+                    {cameras.map(cam => (
+                      <option key={cam.deviceId} value={cam.deviceId}>{cam.label || `Camera ${cameras.indexOf(cam)+1}`}</option>
+                    ))}
+                  </select>
+
+                  {!streaming ? (
+                    <button
+                      onClick={startWebcam}
+                      className="bg-brand-500 hover:bg-brand-600 text-white px-4 py-1.5 rounded-xl text-xs font-semibold transition-all shadow-md shadow-brand-500/10 flex items-center gap-1.5"
+                    >
+                      <Icon name="play" className="w-3.5 h-3.5" /> Start Feed
+                    </button>
+                  ) : (
+                    <button
+                      onClick={stopWebcam}
+                      className="bg-rose-500 hover:bg-rose-600 text-white px-4 py-1.5 rounded-xl text-xs font-semibold transition-all shadow-md shadow-rose-500/10 flex items-center gap-1.5"
+                    >
+                      <Icon name="square" className="w-3.5 h-3.5" /> Stop Feed
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Feed Screen */}
+              <div className="relative flex-1 bg-slate-900 dark:bg-black rounded-2xl overflow-hidden flex items-center justify-center border border-slate-200 dark:border-slate-800">
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className="w-full h-full object-cover"
+                ></video>
+                <canvas
+                  ref={canvasRef}
+                  className="absolute top-0 left-0 w-full h-full pointer-events-none"
+                ></canvas>
+
+                {!streaming && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/85 text-center p-6 backdrop-blur-sm">
+                    <div className="w-16 h-16 rounded-full bg-slate-900 flex items-center justify-center border border-slate-800 mb-4 animate-pulse">
+                      <Icon name="video-off" className="w-8 h-8 text-slate-500" />
+                    </div>
+                    <h4 className="text-white font-bold text-lg mb-1">Webcam Feed is Off</h4>
+                    <p className="text-slate-400 text-xs max-w-xs mb-4">Click "Start Feed" to begin real-time face detection and recognition.</p>
+                    <button
+                      onClick={startWebcam}
+                      className="bg-brand-500 hover:bg-brand-600 text-white px-6 py-2.5 rounded-xl text-sm font-semibold transition-all shadow-lg shadow-brand-500/20"
+                    >
+                      Initialize Web Camera
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Results Side Panel */}
+          <div className="flex flex-col gap-4">
+            <div className="glass-card rounded-3xl p-6 shadow-xl flex-1 flex flex-col bg-white dark:bg-slate-900/60 overflow-hidden">
+              <div className="flex items-center justify-between mb-4 pb-2 border-b border-slate-200 dark:border-slate-800">
+                <div className="flex items-center gap-2">
+                  <Icon name="bell" className="w-5 h-5 text-emerald-500" />
+                  <h3 className="font-bold text-slate-900 dark:text-white">Real-Time Detections</h3>
+                </div>
+                <span className="text-xs bg-slate-100 dark:bg-slate-800 px-2 py-1 rounded-lg font-medium text-slate-400">
+                  {recognizedList.length} recent
+                </span>
+              </div>
+
+              {/* Detections List */}
+              <div className="flex-1 overflow-y-auto space-y-3 pr-1">
+                {recognizedList.length === 0 ? (
+                  <div className="h-full flex flex-col items-center justify-center text-center text-slate-400 p-4">
+                    <Icon name="radar" className="w-10 h-10 mb-2 text-slate-600 animate-ping" />
+                    <p className="text-xs">Waiting for detections...</p>
+                  </div>
+                ) : (
+                  recognizedList.map((rec, index) => (
+                    <div key={index} className="p-3 bg-slate-50 dark:bg-slate-800/40 rounded-2xl flex items-center justify-between border border-slate-100 dark:border-slate-800/80 transition-all hover:scale-[1.01]">
+                      <div className="flex items-center gap-3">
+                        {rec.image_url ? (
+                          <img
+                            src={rec.image_url}
+                            alt={rec.name}
+                            className="w-10 h-10 rounded-xl object-cover ring-2 ring-emerald-500/20"
+                          />
+                        ) : (
+                          <div className={`w-10 h-10 rounded-xl flex items-center justify-center border font-bold ${
+                            rec.name === "Unknown Person" 
+                              ? 'bg-rose-500/10 border-rose-500/20 text-rose-500' 
+                              : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-500'
+                          }`}>
+                            {rec.name === "Unknown Person" ? "?" : rec.name[0]}
+                          </div>
+                        )}
+                        <div>
+                          <h4 className="font-bold text-xs text-slate-900 dark:text-white">{rec.name}</h4>
+                          <span className="text-[10px] text-slate-400">{rec.timestamp}</span>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <span className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-bold ${
+                          rec.name === "Unknown Person"
+                            ? 'bg-rose-500/10 text-rose-500'
+                            : 'bg-emerald-500/10 text-emerald-500'
+                        }`}>
+                          {rec.confidence}% Match
+                        </span>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // Tab 2: Enrollment Gallery
+    function GalleryTab({ persons, refreshPersons, showToast }) {
+      const [uploading, setUploading] = useState(null);
+
+      const handleFileUpload = async (name, event) => {
+        const file = event.target.files[0];
+        if (!file) return;
+
+        setUploading(name);
+        const formData = new FormData();
+        formData.append("name", name);
+        formData.append("file", file);
+
+        try {
+          const res = await fetch('/api/enroll', {
+            method: 'POST',
+            body: formData,
+          });
+
+          if (!res.ok) {
+            const data = await res.json();
+            throw new Error(data.detail || "Enrollment failed");
+          }
+
+          showToast("success", `Successfully enrolled ${name}`);
+          refreshPersons();
+        } catch (err) {
+          console.error("Enrollment Error:", err);
+          showToast("error", err.message || "Failed to upload image");
+        } finally {
+          setUploading(null);
+        }
+      };
+
+      const handleUnenroll = async (name) => {
+        if (!confirm(`Are you sure you want to unenroll ${name}? This will remove their face reference embedding and photo.`)) return;
+
+        try {
+          const res = await fetch(`/api/persons/${encodeURIComponent(name)}`, {
+            method: 'DELETE',
+          });
+
+          if (!res.ok) {
+            throw new Error("Unenrollment failed");
+          }
+
+          showToast("success", `Successfully unenrolled ${name}`);
+          refreshPersons();
+        } catch (err) {
+          showToast("error", err.message || "Failed to unenroll person");
+        }
+      };
+
+      return (
+        <div className="space-y-6">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xl">
+            <h3 className="text-lg font-bold mb-1 text-slate-900 dark:text-white">Face Enrollment Registry</h3>
+            <p className="text-slate-400 text-xs mb-6">Manage the face database. To register someone, upload a clear frontal face image. The system will automatically detect the face, compute the embedding, and store it securely.</p>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6">
+              {persons.map((person) => (
+                <div key={person.name} className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800/60 rounded-2xl overflow-hidden flex flex-col justify-between hover:shadow-lg transition-all">
+                  <div className="relative aspect-square bg-slate-100 dark:bg-slate-900 flex items-center justify-center overflow-hidden border-b border-slate-200 dark:border-slate-800/60">
+                    {person.is_enrolled ? (
+                      <img
+                        src={person.image_url}
+                        alt={person.name}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="text-center p-4">
+                        <div className="w-12 h-12 rounded-full bg-slate-200 dark:bg-slate-800 flex items-center justify-center mx-auto mb-2 text-slate-400 dark:text-slate-600">
+                          <Icon name="user" className="w-6 h-6" />
+                        </div>
+                        <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 bg-slate-200/50 dark:bg-slate-800 px-2 py-0.5 rounded">
+                          Unregistered
+                        </span>
+                      </div>
+                    )}
+                    {uploading === person.name && (
+                      <div className="absolute inset-0 bg-slate-950/70 flex items-center justify-center">
+                        <div className="w-8 h-8 border-2 border-brand-500 border-t-transparent rounded-full animate-spin"></div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                    <div>
+                      <h4 className="font-bold text-sm text-slate-900 dark:text-white leading-tight">{person.name}</h4>
+                      <p className="text-[10px] text-slate-400 mt-1">
+                        {person.is_enrolled ? `Registered: ${new Date(person.enrolled_at).toLocaleDateString()}` : 'No template stored'}
+                      </p>
+                    </div>
+
+                    {person.is_enrolled ? (
+                      <button
+                        onClick={() => handleUnenroll(person.name)}
+                        className="w-full bg-rose-500/10 hover:bg-rose-500 text-rose-500 hover:text-white py-2 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-1.5 border border-rose-500/10"
+                      >
+                        <Icon name="trash-2" className="w-3.5 h-3.5" /> Remove Face
+                      </button>
+                    ) : (
+                      <label className="w-full bg-brand-500 hover:bg-brand-600 text-white py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 shadow-md shadow-brand-500/10 text-center">
+                        <Icon name="upload" className="w-3.5 h-3.5" />
+                        Enroll Photo
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => handleFileUpload(person.name, e)}
+                        />
+                      </label>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // Tab 3: Logs/History
+    function LogsTab({ logs, refreshLogs, showToast }) {
+      const [search, setSearch] = useState('');
+      const [filterType, setFilterType] = useState('all');
+
+      const filteredLogs = logs.filter(log => {
+        const matchesSearch = log.name.toLowerCase().includes(search.toLowerCase());
+        if (filterType === 'all') return matchesSearch;
+        if (filterType === 'registered') return matchesSearch && log.name !== 'Unknown Person';
+        if (filterType === 'unknown') return matchesSearch && log.name === 'Unknown Person';
+        return matchesSearch;
+      });
+
+      return (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xl flex flex-col h-full max-h-[80vh]">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+            <div>
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white">Recognition History Log</h3>
+              <p className="text-slate-400 text-xs mt-0.5">Logs of all detected events. Export history to CSV for audits.</p>
+            </div>
+            
+            <div className="flex flex-wrap items-center gap-3">
+              <input
+                type="text"
+                placeholder="Search by name..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-4 py-2 rounded-xl text-xs focus:outline-none focus:border-brand-500 w-48 text-slate-900 dark:text-white"
+              />
+              <select
+                value={filterType}
+                onChange={(e) => setFilterType(e.target.value)}
+                className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-2 rounded-xl text-xs focus:outline-none focus:border-brand-500 text-slate-900 dark:text-white"
+              >
+                <option value="all">All Detections</option>
+                <option value="registered">Registered Only</option>
+                <option value="unknown">Unknown Only</option>
+              </select>
+              <a
+                href="/api/export"
+                download
+                className="bg-emerald-500 hover:bg-emerald-600 text-white px-4 py-2 rounded-xl text-xs font-semibold transition-all shadow-md shadow-emerald-500/10 flex items-center gap-1.5"
+              >
+                <Icon name="download" className="w-3.5 h-3.5" /> Export CSV
+              </a>
+              <button
+                onClick={refreshLogs}
+                className="bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all"
+              >
+                <Icon name="refresh-cw" className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto border border-slate-100 dark:border-slate-800/80 rounded-2xl">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-slate-50 dark:bg-slate-800/50 text-slate-400 font-bold text-[10px] uppercase border-b border-slate-100 dark:border-slate-800/80">
+                  <th className="p-4">Person ID / Name</th>
+                  <th className="p-4">Status</th>
+                  <th className="p-4">Confidence Score</th>
+                  <th className="p-4">Timestamp</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredLogs.length === 0 ? (
+                  <tr>
+                    <td colSpan="4" className="text-center p-8 text-slate-400 text-xs">
+                      No matching recognition logs found.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredLogs.map(log => {
+                    const isUnknown = log.name === 'Unknown Person';
+                    return (
+                      <tr key={log.id} className="border-b border-slate-100 dark:border-slate-800/40 last:border-0 hover:bg-slate-50 dark:hover:bg-slate-800/10 text-xs">
+                        <td className="p-4 font-bold text-slate-900 dark:text-white">
+                          {log.name}
+                        </td>
+                        <td className="p-4">
+                          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold ${
+                            isUnknown
+                              ? 'bg-rose-500/10 text-rose-500'
+                              : 'bg-emerald-500/10 text-emerald-500'
+                          }`}>
+                            <span className={`w-1.5 h-1.5 rounded-full ${isUnknown ? 'bg-rose-500' : 'bg-emerald-500'}`}></span>
+                            {isUnknown ? 'Unauthorized' : 'Authorized'}
+                          </span>
+                        </td>
+                        <td className="p-4 text-slate-500 dark:text-slate-400 font-medium">
+                          {log.confidence}%
+                        </td>
+                        <td className="p-4 text-slate-500 dark:text-slate-400">
+                          {log.timestamp}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      );
+    }
+
+    // Tab 4: Settings
+    function SettingsTab({ threshold, setThreshold, alertSound, setAlertSound, showToast }) {
+      const [saving, setSaving] = useState(false);
+      const [localThreshold, setLocalThreshold] = useState(threshold);
+
+      const saveSettings = async () => {
+        setSaving(true);
+        try {
+          const res = await fetch('/api/settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ threshold: parseFloat(localThreshold) })
+          });
+
+          if (!res.ok) throw new Error("Failed to save settings");
+
+          setThreshold(parseFloat(localThreshold));
+          showToast("success", "Recognition settings updated successfully");
+        } catch (err) {
+          showToast("error", err.message || "Failed to update threshold");
+        } finally {
+          setSaving(false);
+        }
+      };
+
+      return (
+        <div className="max-w-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xl space-y-6">
+          <div>
+            <h3 className="text-lg font-bold text-slate-900 dark:text-white">Recognition Engine Settings</h3>
+            <p className="text-slate-400 text-xs mt-0.5">Configure the SFace distance thresholds and system preferences.</p>
+          </div>
+
+          <div className="space-y-4">
+            {/* Threshold Slider */}
+            <div>
+              <div className="flex justify-between items-center mb-2">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Cosine Similarity Threshold
+                </label>
+                <span className="text-xs font-bold text-brand-500 bg-brand-500/10 px-2 py-0.5 rounded">
+                  {localThreshold}
+                </span>
+              </div>
+              <input
+                type="range"
+                min="0.10"
+                max="0.80"
+                step="0.01"
+                value={localThreshold}
+                onChange={(e) => setLocalThreshold(e.target.value)}
+                className="w-full h-1.5 bg-slate-200 dark:bg-slate-800 rounded-lg appearance-none cursor-pointer accent-brand-500"
+              />
+              <p className="text-[10px] text-slate-400 mt-1.5 leading-relaxed">
+                Note: Higher values require a closer facial match, reducing False Positives (accepting impostors) but increasing False Negatives (failing to recognize a registered face). The recommended default for SFace is <strong>0.363</strong>.
+              </p>
+            </div>
+
+            {/* Sound alert */}
+            <div className="flex items-center justify-between py-3 border-t border-slate-100 dark:border-slate-800/80">
+              <div>
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">Sound Alerts</label>
+                <p className="text-[10px] text-slate-400 mt-0.5">Play a notification chime when a registered person is recognized.</p>
+              </div>
+              <button
+                onClick={() => setAlertSound(!alertSound)}
+                className={`w-10 h-5 rounded-full transition-all relative ${alertSound ? 'bg-brand-500' : 'bg-slate-300 dark:bg-slate-700'}`}
+              >
+                <span className={`w-4 h-4 rounded-full bg-white absolute top-0.5 transition-all ${alertSound ? 'right-0.5' : 'left-0.5'}`}></span>
+              </button>
+            </div>
+          </div>
+
+          <button
+            onClick={saveSettings}
+            disabled={saving}
+            className="w-full bg-brand-500 hover:bg-brand-600 disabled:bg-slate-800 text-white font-semibold py-2.5 rounded-xl text-xs transition-all shadow-md shadow-brand-500/10"
+          >
+            {saving ? 'Saving...' : 'Apply Threshold Configurations'}
+          </button>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(<App />);
+  </script>
+</body>
+</html>
